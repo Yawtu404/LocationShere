@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Firebase位置情報共有</title>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#3b82f6',
+            secondary: '#10b981',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&display=swap');
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 1rem;
+      color: white;
+    }
+    .card {
+      background: rgba(15, 23, 42, 0.8);
+      border-radius: 1rem;
+      padding: 1.5rem;
+      margin-top: 1.5rem;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .code-display {
+      font-family: 'Courier New', monospace;
+      letter-spacing: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="w-full max-w-md">
+    <div class="text-center mb-6">
+      <h1 class="text-3xl font-bold flex items-center justify-center">
+        <i class="fas fa-map-marker-alt mr-3 text-red-500"></i>
+        位置情報共有
+      </h1>
+      <p class="text-gray-300 mt-2">Firebaseを使用して位置をリアルタイム共有</p>
+    </div>
+
+    <div class="bg-gray-800/80 backdrop-blur-sm border border-gray-700 rounded-2xl p-6 shadow-xl">
+      <!-- コード生成画面 -->
+      <div id="generate-section">
+        <button id="generate-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-4 rounded-xl transition flex items-center justify-center text-lg mb-6">
+          <i class="fas fa-users mr-2"></i>
+          共有コードを生成
+        </button>
+        
+        <div class="relative my-6">
+          <div class="absolute inset-0 flex items-center">
+            <div class="w-full border-t border-gray-600"></div>
+          </div>
+          <div class="relative flex justify-center text-sm">
+            <span class="px-2 bg-gray-800 text-gray-400">または</span>
+          </div>
+        </div>
+        
+        <div class="space-y-4">
+          <input 
+            type="text" 
+            id="code-input" 
+            placeholder="6桁のコードを入力" 
+            maxlength="6"
+            class="w-full text-center text-2xl py-5 bg-gray-700 border border-gray-600 rounded-xl text-white placeholder-gray-400"
+          >
+          <button id="connect-btn" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-4 px-4 rounded-xl transition text-lg">
+            <i class="fas fa-link mr-2"></i>
+            接続
+          </button>
+        </div>
+      </div>
+      
+      <!-- 共有コード表示画面 -->
+      <div id="share-section" class="hidden">
+        <div class="text-center mb-6">
+          <p class="text-gray-400 mb-3">あなたの共有コード:</p>
+          <div id="code-display" class="text-5xl font-bold tracking-widest bg-blue-900/50 py-5 rounded-xl code-display">
+            000000
+          </div>
+          <p class="text-gray-400 text-sm mt-3">
+            このコードを共有相手に教えてください
+          </p>
+        </div>
+        
+        <div id="location-info" class="bg-gray-700/50 border border-gray-600 rounded-xl p-4 mb-6">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-semibold flex items-center text-yellow-400">
+              <i class="fas fa-wifi mr-2 animate-pulse"></i>
+              待機中...
+            </h3>
+            <span id="timestamp" class="text-xs bg-gray-600 px-2 py-1 rounded">
+              --:--:--
+            </span>
+          </div>
+          
+          <div class="space-y-3">
+            <div class="flex justify-between items-center py-2 border-b border-gray-600">
+              <span class="text-gray-300">距離:</span>
+              <span id="distance" class="font-medium">-- km</span>
+            </div>
+            <div class="flex justify-between items-center py-2 border-b border-gray-600">
+              <span class="text-gray-300">方位:</span>
+              <span id="bearing" class="font-medium">--°</span>
+            </div>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-gray-300">方向:</span>
+              <span id="direction" class="font-medium">--</span>
+            </div>
+          </div>
+        </div>
+        
+        <button id="reset-btn" class="w-full bg-gray-600 hover:bg-gray-700 text-white font-bold py-3 px-4 rounded-xl transition flex items-center justify-center">
+          <i class="fas fa-sync-alt mr-2"></i>
+          新しいコードを生成
+        </button>
+      </div>
+      
+      <!-- エラーメッセージ -->
+      <div id="error-message" class="hidden mt-4 p-3 bg-red-900/50 border border-red-700 rounded-lg text-center text-red-200">
+        エラーメッセージ
+      </div>
+    </div>
+    
+    <div class="mt-6 text-center text-xs text-gray-400">
+      <p>6桁のコードを共有することで、お互いの位置関係を確認できます</p>
+    </div>
+  </div>
+
+  <script>
+    // Firebase設定
+    const firebaseConfig = {
+      apiKey: "AIzaSyDndAtSPtF8EZLxc3FSzPRXbsk4j2c8OnY",
+  authDomain: "test-273f5.firebaseapp.com",
+  databaseURL: "https://test-273f5-default-rtdb.firebaseio.com",
+  projectId: "test-273f5",
+  storageBucket: "test-273f5.firebasestorage.app",
+  messagingSenderId: "253126032735",
+  appId: "1:253126032735:web:6e7dce7676a75b27784aea",
+  measurementId: "G-B113VD403R"
+    };
+
+    // Firebase初期化
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+
+    // DOM要素
+    const generateSection = document.getElementById('generate-section');
+    const shareSection = document.getElementById('share-section');
+    const generateBtn = document.getElementById('generate-btn');
+    const connectBtn = document.getElementById('connect-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const codeInput = document.getElementById('code-input');
+    const codeDisplay = document.getElementById('code-display');
+    const errorMessage = document.getElementById('error-message');
+    const locationInfo = document.getElementById('location-info');
+    const timestampEl = document.getElementById('timestamp');
+    const distanceEl = document.getElementById('distance');
+    const bearingEl = document.getElementById('bearing');
+    const directionEl = document.getElementById('direction');
+
+    // 状態変数
+    let generatedCode = null;
+    let userLocation = null;
+    const directions = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'];
+
+    // エラー表示
+    function showError(message) {
+      errorMessage.textContent = message;
+      errorMessage.classList.remove('hidden');
+      setTimeout(() => {
+        errorMessage.classList.add('hidden');
+      }, 5000);
+    }
+
+    // 位置情報取得
+    function getLocation() {
+      return new Promise((resolve, reject) => {
+        if (navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              resolve({
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude,
+                timestamp: firebase.database.ServerValue.TIMESTAMP
+              });
+            },
+            (error) => {
+              console.error("位置情報取得エラー:", error);
+              // フォールバック位置情報（東京駅）
+              resolve({
+                latitude: 35.681236 + (Math.random() - 0.5) * 0.01,
+                longitude: 139.767125 + (Math.random() - 0.5) * 0.01,
+                timestamp: firebase.database.ServerValue.TIMESTAMP
+              });
+            }
+          );
+        } else {
+          reject(new Error("位置情報が利用できません"));
+        }
+      });
+    }
+
+    // 6桁のランダムコード生成
+    function generateRandomCode() {
+      return Math.floor(100000 + Math.random() * 900000).toString();
+    }
+
+    // 距離計算（Haversine formula）
+    function calculateDistance(lat1, lon1, lat2, lon2) {
+      const R = 6371; // Earth radius in km
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = 
+        Math.sin(dLat/2) * Math.sin(dLat/2) +
+        Math.cos(lat1 * Math.PI / 180) * 
+        Math.cos(lat2 * Math.PI / 180) * 
+        Math.sin(dLon/2) * Math.sin(dLon/2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+      return R * c;
+    }
+
+    // 方位計算
+    function calculateBearing(lat1, lon1, lat2, lon2) {
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const y = Math.sin(dLon) * Math.cos(lat2 * Math.PI / 180);
+      const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
+                Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos(dLon);
+      const bearing = Math.atan2(y, x) * 180 / Math.PI;
+      return (bearing + 360) % 360;
+    }
+
+    // 方向の取得
+    function getDirection(bearing) {
+      const index = Math.round(bearing / 45) % 8;
+      return directions[index];
+    }
+
+    // 位置情報の更新
+    function updateLocationInfo(otherLocation) {
+      if (!userLocation || !otherLocation) return;
+      
+      const distance = calculateDistance(
+        userLocation.latitude, 
+        userLocation.longitude, 
+        otherLocation.latitude, 
+        otherLocation.longitude
+      );
+      
+      const bearing = calculateBearing(
+        userLocation.latitude, 
+        userLocation.longitude, 
+        otherLocation.latitude, 
+        otherLocation.longitude
+      );
+      
+      const direction = getDirection(bearing);
+      
+      // 表示更新
+      distanceEl.textContent = distance.toFixed(2) + ' km';
+      bearingEl.textContent = bearing.toFixed(1) + '°';
+      directionEl.textContent = direction;
+      
+      // タイムスタンプ更新
+      if (otherLocation.timestamp) {
+        const date = new Date(otherLocation.timestamp);
+        timestampEl.textContent = date.toLocaleTimeString('ja-JP');
+      }
+      
+      // ステータス更新
+      locationInfo.classList.remove('bg-gray-700/50', 'border-gray-600');
+      locationInfo.classList.add('bg-green-900/30', 'border-green-700');
+      locationInfo.querySelector('h3').innerHTML = '<i class="fas fa-wifi mr-2 text-green-400"></i> 接続中';
+      locationInfo.querySelector('h3').classList.remove('text-yellow-400');
+      locationInfo.querySelector('h3').classList.add('text-green-400');
+    }
+
+    // コード生成処理
+    async function handleGenerateCode() {
+      try {
+        // 位置情報取得
+        userLocation = await getLocation();
+        
+        // コード生成
+        generatedCode = generateRandomCode();
+        codeDisplay.textContent = generatedCode;
+        
+        // Firebaseに位置情報を保存
+        await database.ref('locations/' + generatedCode).set(userLocation);
+        
+        // 画面切り替え
+        generateSection.classList.add('hidden');
+        shareSection.classList.remove('hidden');
+        
+        // 他のユーザーの位置情報を監視
+        database.ref('locations/' + generatedCode).on('value', (snapshot) => {
+          const data = snapshot.val();
+          if (data && data.latitude && data.longitude) {
+            updateLocationInfo(data);
+          }
+        });
+      } catch (error) {
+        console.error("コード生成エラー:", error);
+        showError("コードの生成に失敗しました");
+      }
+    }
+
+    // コード接続処理
+    async function handleConnect() {
+      const code = codeInput.value.trim();
+      
+      if (code.length !== 6 || !/^\d+$/.test(code)) {
+        showError("6桁の数字コードを入力してください");
+        return;
+      }
+      
+      try {
+        // 位置情報取得
+        userLocation = await getLocation();
+        
+        // Firebaseから位置情報を取得
+        const snapshot = await database.ref('locations/' + code).get();
+        const otherLocation = snapshot.val();
+        
+        if (otherLocation && otherLocation.latitude && otherLocation.longitude) {
+          // 自分の位置情報を保存
+          await database.ref('locations/' + code).set(userLocation);
+          
+          // コード表示
+          generatedCode = code;
+          codeDisplay.textContent = generatedCode;
+          
+          // 画面切り替え
+          generateSection.classList.add('hidden');
+          shareSection.classList.remove('hidden');
+          
+          // 位置情報更新
+          updateLocationInfo(otherLocation);
+          
+          // 他のユーザーの位置情報を監視
+          database.ref('locations/' + code).on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data && data.latitude && data.longitude) {
+              updateLocationInfo(data);
+            }
+          });
+        } else {
+          showError("コードが見つかりません");
+        }
+      } catch (error) {
+        console.error("接続エラー:", error);
+        showError("接続に失敗しました");
+      }
+    }
+
+    // リセット処理
+    function handleReset() {
+      // Firebaseリスナー解除
+      if (generatedCode) {
+        database.ref('locations/' + generatedCode).off();
+      }
+      
+      // 状態リセット
+      generatedCode = null;
+      userLocation = null;
+      
+      // 入力リセット
+      codeInput.value = '';
+      
+      // 表示リセット
+      distanceEl.textContent = '-- km';
+      bearingEl.textContent = '--°';
+      directionEl.textContent = '--';
+      timestampEl.textContent = '--:--:--';
+      
+      // 画面切り替え
+      shareSection.classList.add('hidden');
+      generateSection.classList.remove('hidden');
+      
+      // ステータスリセット
+      locationInfo.classList.remove('bg-green-900/30', 'border-green-700');
+      locationInfo.classList.add('bg-gray-700/50', 'border-gray-600');
+      locationInfo.querySelector('h3').innerHTML = '<i class="fas fa-wifi mr-2 animate-pulse text-yellow-400"></i> 待機中...';
+      locationInfo.querySelector('h3').classList.remove('text-green-400');
+      locationInfo.querySelector('h3').classList.add('text-yellow-400');
+    }
+
+    // イベントリスナー
+    generateBtn.addEventListener('click', handleGenerateCode);
+    connectBtn.addEventListener('click', handleConnect);
+    resetBtn.addEventListener('click', handleReset);
+  </script>
+</body>
+</html>
